@@ -37,9 +37,9 @@ that are simple scalars, vectors of length \eqn{\le 20}, or matrices of size
 }
 }
 \details{
-\code{ParmLog} applies the forward log transformation (\code{log10} or
-\code{log}) to the selected elements. \code{ParmUnLog} applies the inverse
-(\code{10^x}, \code{exp}, \code{2^x}).
+\code{ParmLog} applies the forward log transformation (\code{log10},
+\code{log} or \code{log2}, per \code{log_type}) to the selected elements.
+\code{ParmUnLog} applies the inverse (\code{10^x}, \code{exp}, \code{2^x}).
 
 Internally, \code{\link{lapply}} is used so that the list structure is never
 simplified. R's vectorised arithmetic (\code{log10}, \code{exp}, \code{log2})

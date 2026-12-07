@@ -662,3 +662,113 @@ test_that(".clash selects the first or last duplicate argument", {
   expect_equal(ParmOff(f, args, .clash = "first"), 1)
   expect_equal(ParmOff(f, args, .clash = "last"), 2)
 })
+
+# ---------------------------------------------------------------------------
+# Unnamed entries are positional, not clashes --------------------------------
+# ---------------------------------------------------------------------------
+
+test_that("unnamed list entries survive .clash deduplication", {
+  # Unnamed entries share name '' but are positional args, not name clashes
+  expect_equal(ParmOff(f_dots, list(x = 1, 2, 3)), 6)
+  expect_equal(ParmOff(f_dots, list(x = 1, 2, 3), .clash = "last"), 6)
+  expect_equal(ParmOff(f_dots, list(x = 1, 2, 3), .clash = "nothing"), 6)
+})
+
+test_that("mixed named clashes and unnamed entries: dedup named only", {
+  expect_equal(ParmOff(f_dots, list(x = 1, 2, x = 9, 3), .clash = "first"), 6)
+  expect_equal(ParmOff(f_dots, list(x = 1, 2, x = 9, 3), .clash = "last"), 14)
+})
+
+# ---------------------------------------------------------------------------
+# Primitive target functions --------------------------------------------------
+# ---------------------------------------------------------------------------
+
+test_that("primitive .func keeps matching arguments (formals via args())", {
+  expect_equal(ParmOff(sum, list(1, 2, 3)), 6)
+  expect_equal(ParmOff(sum, list(1, 2, 3, na.rm = TRUE)), 6)
+  # sum has ... so unmatched named args pass through when .pass_dots=TRUE
+  expect_equal(ParmOff(sum, list(1, 2, 3, extra = 99)), 105)
+})
+
+test_that("primitive .func without ... drops unmatched args", {
+  # sqrt has formals(x) only via args(); 'bogus' must be dropped
+  expect_equal(ParmOff(sqrt, list(x = 9, bogus = 99)), 3)
+})
+
+test_that(".return='func_args' result is visible (auto-prints like other modes)", {
+  expect_true(withVisible(ParmOff(f_xyz, list(x = 1, y = 2, z = 3),
+                                  .return = "func_args"))$visible)
+})
+
+# ---------------------------------------------------------------------------
+# ignore_args / verbose tracking ----------------------------------------------
+# ---------------------------------------------------------------------------
+
+test_that("ignore_args includes unmatched args supplied via dots", {
+  result <- ParmOff(f_xyz, list(x = 1, y = 2), z = 3, t = 99, .return = "args")
+  expect_named(result$ignore_args, "t")
+  expect_equal(result$ignore_args$t, 99)
+})
+
+test_that("ignore_args includes dots dropped by clash with .args", {
+  result <- ParmOff(f_xyz, list(x = 1, y = 2, z = 3), y = 99, .return = "args")
+  expect_named(result$ignore_args, "y")
+  expect_equal(result$ignore_args$y, 99)
+  expect_equal(result$current_args$y, 2)
+})
+
+test_that("ignore_args includes clash losers from duplicate .args names", {
+  result <- ParmOff(function(x) x, list(x = 1, x = 2), .return = "args")
+  expect_equal(result$current_args, list(x = 1))
+  expect_equal(result$ignore_args, list(x = 2))
+  result_last <- ParmOff(function(x) x, list(x = 1, x = 2),
+                         .clash = "last", .return = "args")
+  expect_equal(result_last$current_args, list(x = 2))
+  expect_equal(result_last$ignore_args, list(x = 1))
+})
+
+test_that("ignore_args reports post-strip names consistently", {
+  result <- ParmOff(f_xyz, list(p.x = 1, p.y = 2, p.z = 3, p.t = 9),
+                    .strip = "p\\.", .return = "args")
+  expect_named(result$ignore_args, "t")
+})
+
+test_that("ignore_args handles duplicate names where one copy is used", {
+  # x appears twice; 'last' keeps the second x, so only the first is ignored
+  result <- ParmOff(function(x) x, list(x = 1, x = 2),
+                    .clash = "last", .return = "func_args")
+  expect_equal(result$func_out, 2)
+  expect_equal(result$args_out$ignore_args, list(x = 1))
+})
+
+test_that("verbose reports ignored dots and clash losers", {
+  msgs <- character(0)
+  withCallingHandlers(
+    ParmOff(f_xyz, list(x = 1, x = 5, y = 2), z = 3, t = 99, .verbose = TRUE),
+    message = function(m) { msgs <<- c(msgs, conditionMessage(m)); invokeRestart("muffleMessage") }
+  )
+  ignored_line <- msgs[grepl("Ignored arguments", msgs)]
+  expect_length(ignored_line, 1)
+  expect_match(ignored_line, "Ignored arguments:\nx t")
+})
+
+test_that("verbose ignored names are post-strip", {
+  expect_message(
+    ParmOff(f_xyz, list(p.x = 1, p.y = 2, p.z = 3, p.t = 9),
+            .strip = "p\\.", .verbose = TRUE),
+    regexp = "Ignored arguments:\nt"
+  )
+})
+
+# ---------------------------------------------------------------------------
+# .constrain validation --------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+test_that(".constrain must be NULL or a function", {
+  expect_error(ParmOff(f_xyz, list(x = 1, y = 2, z = 3), .constrain = "not a function"),
+               regexp = "Assertion on '.constrain'")
+  expect_error(ParmOff(f_xyz, list(x = 1, y = 2, z = 3), .constrain = 42),
+               regexp = "Assertion on '.constrain'")
+  expect_silent(ParmOff(f_xyz, list(x = 1, y = 2, z = 3),
+                        .constrain = function(x, y, z) list(x = x, y = y, z = z)))
+})

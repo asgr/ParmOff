@@ -48,4 +48,4 @@ Aaron Robotham
 
 ## License
 
-LGPL-3+
+LGPL-3

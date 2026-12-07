@@ -43,8 +43,9 @@ Processing steps happen in this fixed order:
 6. Remove named arguments (`.rem_args`).
 7. Drop arguments not in the function's formals unless the function accepts
    `...` and `.pass_dots = TRUE`.
-8. Optionally add functional argument constraints with `.constrain`.
-9. Call the function or return the processed argument list (`.return`).
+8. Disambiguate any remaining duplicate argument names (`.clash`).
+9. Optionally add functional argument constraints with `.constrain`.
+10. Call the function or return the processed argument list (`.return`).
 
 ---
 
@@ -279,6 +280,7 @@ The `log_type` argument controls the flavour of the transformation:
 
 * `'log10'` (default) — `log10()` / `10^x`
 * `'ln'` — `log()` / `exp()`
+* `'log2'` — `log2()` / `2^x`
 
 The shape of each element (matrix, array, vector) is always preserved because
 the helpers use `lapply` internally and R's log/exp functions respect
@@ -319,8 +321,8 @@ out$cov   # still a 2×2 matrix, values are log10 of originals
 ## 7 Functional argument constraints
 
 Sometimes it is necessary to apply additional constraints to input arguments. This is
-especially true when they represent parameters with phsyical relationship, like property
-`y` always has to be double `y`:
+especially true when they represent parameters with a physical relationship, like property
+`y` always has to be double `x`:
 
 ```{r}
 model_ex = function(x,y,z){x * y + z}
@@ -633,10 +635,10 @@ system.time(for (i in 1:1e4) ParmOff(model, arg_list, .check = FALSE))
 | `.lower` | named numeric / list | Lower bounds per argument |
 | `.upper` | named numeric / list | Upper bounds per argument |
 | `.bound_raw` | logical | Apply bounds before (`TRUE`) or after (`FALSE`) de-logging |
-| `.logged` | character or logical vector | Arguments stored in log₁₀ space (character: match by name; logical: TRUE positions de-logged; must equal `length(.args)`); see also `ParmUnLog` |
+| `.logged` | character or logical vector | Arguments stored in log space (character: match by name; logical: TRUE positions de-logged; must equal the length of `.args` plus any `...`); see also `ParmUnLog` |
 | `.constrain` | a function to achieve additional argument constraints |
 | `.pass_dots` | logical | Pass unmatched args through `...` in `.func` |
-| `.return` | `'function'`\|`'args'` | Return call result or processed argument list |
+| `.return` | `'func'`\|`'args'`\|`'func_args'` | Return call result, processed argument list, or both |
 | `.check` | logical | Enable/disable checkmate input validation |
 | `.quote` | logical | Passed to `do.call(quote=)` |
 | `.envir` | environment | Passed to `do.call(envir=)` |

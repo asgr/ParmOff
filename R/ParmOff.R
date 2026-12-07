@@ -31,6 +31,7 @@ ParmOff = function(.func, .args = NULL, .use_args = NULL, .rem_args = NULL,
       check_list(.upper, names = 'unique'),
       .var.name = '.upper'
     )
+    assert_function(.constrain, null.ok = TRUE)
     assert_string(.strip, null.ok = TRUE)
     assert_flag(.quote)
     assert_environment(.envir)
@@ -46,26 +47,32 @@ ParmOff = function(.func, .args = NULL, .use_args = NULL, .rem_args = NULL,
     .args = as.list(.args)
   }
 
-  if(.verbose || .return %in% c('args', 'arg', 'func_args', 'func_arg')){
-    input_args = .args
-  }
-
   if(!is.null(.strip)){
     names(.args) = sub(.strip, '', names(.args))
   }
 
-  if(!missing(...)){
+  dots_dropped = list()
+  if(length(list(...)) > 0){
     dots = list(...)
-    if(length(dots) > 0){
-      if(length(.args) > 0){
-        dots = dots[! names(dots) %in% names(.args)]
-      }
-      .args = c(.args, dots)
+    if(!is.null(.strip)){
+      names(dots) = sub(.strip, '', names(dots))
     }
+    if(length(.args) > 0){
+      clash = names(dots) %in% names(.args)
+      dots_dropped = dots[clash]
+      dots = dots[!clash]
+    }
+    .args = c(.args, dots)
   }
 
   # arg_names computed after dot-merging so it reflects the full argument set
   arg_names = names(.args)
+
+  # Snapshot after strip/merge so ignored args are tracked by position with
+  # post-strip names, including args supplied (and dropped) via dots
+  if(.verbose || .return %in% c('args', 'arg', 'func_args', 'func_arg')){
+    input_args = c(.args, dots_dropped)
+  }
 
   if(.bound_raw){ #apply bounds before we de_log
     if(!is.null(.lower)){
@@ -79,7 +86,7 @@ ParmOff = function(.func, .args = NULL, .use_args = NULL, .rem_args = NULL,
 
   if(!is.null(.logged)){ #do any unlogging
     if(is.logical(.logged) && length(.logged) != length(.args)){
-      stop('.logged logical vector must be the same length as .args (got ', length(.logged), ' vs ', length(.args), ')')
+      stop('.logged logical vector must be the same length as the merged arguments (.args plus ...) (got ', length(.logged), ' vs ', length(.args), ')')
     }
     .args = ParmUnLog(.args, .logged, log_type = .log_type, verbose = .verbose)
   }
@@ -94,24 +101,26 @@ ParmOff = function(.func, .args = NULL, .use_args = NULL, .rem_args = NULL,
     }
   }
 
+  # Track retained entries by position so clash losers and unnamed args are
+  # correctly classified as used/ignored (name matching alone cannot do this)
+  keep = seq_along(.args)
+
   if(length(.args) > 0){
     if(!is.null(.use_args)){
-      .args = .args[arg_names %in% .use_args]
-      arg_names = names(.args)
+      keep = keep[arg_names[keep] %in% .use_args]
     }
 
     if(!is.null(.rem_args)){
-      .args = .args[! arg_names %in% .rem_args]
-      arg_names = names(.args)
+      keep = keep[! arg_names[keep] %in% .rem_args]
     }
 
-    .func_formals = names(formals(.func, envir=.envir))
+    # args() recovers formals for primitives, where formals() returns NULL
+    .func_formals = names(formals(args(.func), envir=.envir))
     if(!'...' %in% .func_formals || !.pass_dots){
-      .args = .args[arg_names %in% .func_formals]
-      arg_names = names(.args)
+      keep = keep[arg_names[keep] %in% .func_formals]
     }
 
-    if(anyDuplicated(arg_names) && .clash != 'nothing'){
+    if(anyDuplicated(arg_names[keep]) && .clash != 'nothing'){
       if(.clash == 'first'){
         fromLast = FALSE
       }else if(.clash == 'last'){
@@ -119,14 +128,23 @@ ParmOff = function(.func, .args = NULL, .use_args = NULL, .rem_args = NULL,
       }else{
         stop('.clash must be one of first / last / nothing')
       }
-      .args = .args[!duplicated(arg_names, fromLast=fromLast)]
-      arg_names = names(.args)
+      # Unnamed entries are positional, not clashes: exclude them from dedup
+      keep_names = arg_names[keep]
+      named = !is.na(keep_names) & nzchar(keep_names)
+      keep = keep[!(named & duplicated(keep_names, fromLast=fromLast))]
     }
+    .args = .args[keep]
+    arg_names = names(.args)
+  }
+
+  if(.verbose || .return %in% c('args', 'arg', 'func_args', 'func_arg')){
+    n_main = length(input_args) - length(dots_dropped)
+    ignore_args = c(input_args[setdiff(seq_len(n_main), keep)], dots_dropped)
   }
 
   if(.verbose){
     message('Used arguments:\n', paste(arg_names, collapse=' '),
-            '\n\nIgnored arguments:\n', paste(names(input_args)[! names(input_args) %in% arg_names], collapse=' '))
+            '\n\nIgnored arguments:\n', paste(names(ignore_args), collapse=' '))
   }
 
   if(!is.null(.constrain)){
@@ -137,12 +155,13 @@ ParmOff = function(.func, .args = NULL, .use_args = NULL, .rem_args = NULL,
   if(.return == 'function' | .return=='func'){
     return(do.call(what=.func, args=.args, quote=.quote, envir=.envir))
   }else if(.return == 'args' | .return=='arg'){
-    return(list(current_args = .args, ignore_args = input_args[! names(input_args) %in% arg_names]))
+    return(list(current_args = .args, ignore_args = ignore_args))
   }else if(.return == 'func_args' | .return=='func_arg'){
     output = list(
       func_out = do.call(what=.func, args=.args, quote=.quote, envir=.envir),
-      args_out = list(current_args = .args, ignore_args = input_args[! names(input_args) %in% arg_names])
+      args_out = list(current_args = .args, ignore_args = ignore_args)
     )
+    return(output)
   }else{
     stop('return must be one of func / args / func_args!')
   }
